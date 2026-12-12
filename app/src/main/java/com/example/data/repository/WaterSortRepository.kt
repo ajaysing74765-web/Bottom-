@@ -31,7 +31,7 @@ class WaterSortRepository(
 
     suspend fun setCurrentLevel(level: Int) {
         val current = getOrInitProgress()
-        val target = level.coerceAtLeast(1)
+        val target = level.coerceIn(1, com.example.domain.WaterSortEngine.MAX_LEVELS)
         dao.upsertProgress(
             current.copy(
                 currentLevel = target,
@@ -61,9 +61,10 @@ class WaterSortRepository(
         )
 
         val current = getOrInitProgress()
+        val nextUnlock = minOf(levelNumber + 1, com.example.domain.WaterSortEngine.MAX_LEVELS)
         dao.upsertProgress(
             current.copy(
-                highestUnlockedLevel = maxOf(current.highestUnlockedLevel, levelNumber + 1),
+                highestUnlockedLevel = maxOf(current.highestUnlockedLevel, nextUnlock),
                 totalMovesAllTime = current.totalMovesAllTime + moves
             )
         )
@@ -88,5 +89,15 @@ class WaterSortRepository(
     suspend fun setDarkThemeEnabled(enabled: Boolean) {
         val current = getOrInitProgress()
         dao.upsertProgress(current.copy(darkThemeEnabled = enabled))
+    }
+
+    suspend fun setBackgroundMode(mode: String) {
+        val current = getOrInitProgress()
+        dao.upsertProgress(current.copy(backgroundMode = mode))
+    }
+
+    suspend fun setBackgroundDimAlpha(alpha: Float) {
+        val current = getOrInitProgress()
+        dao.upsertProgress(current.copy(backgroundDimAlpha = alpha.coerceIn(0.05f, 0.78f)))
     }
 }

@@ -1,11 +1,13 @@
 package com.example.ui
 
+import android.net.Uri
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -30,13 +32,14 @@ import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Lightbulb
+import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Science
-import androidx.compose.material.icons.rounded.Category
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -60,24 +63,31 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import com.example.R
+import com.example.data.local.SavedBackgroundPhoto
+import com.example.domain.BackgroundSelection
 import com.example.domain.TubeState
 import com.example.domain.WaterSortUiState
+import com.example.ui.components.BackgroundPickerSheet
 import com.example.ui.components.GlassTubeItem
 import com.example.ui.components.LevelsBottomSheet
 import com.example.ui.components.PourStreamOverlay
 import com.example.ui.components.WinCelebrationDialog
 import com.example.ui.theme.LocalWaterSortColors
+import java.io.File
 
 @Composable
 fun WaterSortScreen(
@@ -88,9 +98,17 @@ fun WaterSortScreen(
     onHint: () -> Unit,
     onAddExtraTube: () -> Unit,
     onNextLevel: () -> Unit,
+    onOpenLevelsFromWin: () -> Unit,
     onReplayLevel: () -> Unit,
     onSelectLevel: (Int) -> Unit,
     onToggleLevelsSheet: (Boolean) -> Unit,
+    onToggleBackgroundSheet: (Boolean) -> Unit,
+    onPhotoPicked: (Uri) -> Unit,
+    onSelectDefaultPhoto: () -> Unit,
+    onSelectClassicGradient: () -> Unit,
+    onSelectCustomPhoto: (SavedBackgroundPhoto) -> Unit,
+    onDeleteCustomPhoto: (String) -> Unit,
+    onBackgroundDimChanged: (Float) -> Unit,
     onToggleSound: () -> Unit,
     onToggleSymbols: () -> Unit,
     onToggleTheme: () -> Unit
@@ -100,12 +118,10 @@ fun WaterSortScreen(
     val tubeAnchors = remember { mutableStateMapOf<Int, Offset>() }
     var overlayRootOffset by remember { mutableStateOf(Offset.Zero) }
 
-    // Clear stale anchors when level or tube count changes
     LaunchedEffect(uiState.levelNumber, uiState.tubes.size) {
         tubeAnchors.clear()
     }
 
-    // Subtle haptic feedback on invalid tap or win
     LaunchedEffect(uiState.invalidShakeToken) {
         if (uiState.invalidShakeToken > 0L) {
             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -120,35 +136,16 @@ fun WaterSortScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .drawBehind {
-                drawRect(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(ext.bgTop, ext.bgMid, ext.bgBottom)
-                    )
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ext.glowPrimary, Color.Transparent),
-                        center = Offset(size.width * 0.18f, size.height * 0.14f),
-                        radius = size.width * 0.72f
-                    ),
-                    radius = size.width * 0.72f,
-                    center = Offset(size.width * 0.18f, size.height * 0.14f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(ext.glowSecondary, Color.Transparent),
-                        center = Offset(size.width * 0.86f, size.height * 0.78f),
-                        radius = size.width * 0.68f
-                    ),
-                    radius = size.width * 0.68f,
-                    center = Offset(size.width * 0.86f, size.height * 0.78f)
-                )
-            }
             .onGloballyPositioned { coords ->
                 overlayRootOffset = coords.positionInRoot()
             }
     ) {
+        // Full-bleed background layer: Default photo, user-uploaded photo, or Classic Glow
+        GameBackgroundLayer(
+            selection = uiState.backgroundSelection,
+            dimAlpha = uiState.backgroundDimAlpha
+        )
+
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -165,29 +162,43 @@ fun WaterSortScreen(
                 totalColors = uiState.totalColorCount,
                 soundEnabled = uiState.soundEnabled,
                 symbolsEnabled = uiState.symbolsEnabled,
-                darkThemeEnabled = uiState.darkThemeEnabled,
+                hasPhotoBackground = uiState.backgroundSelection !is BackgroundSelection.ClassicGradient,
+                onOpenBackground = { onToggleBackgroundSheet(true) },
                 onOpenLevels = { onToggleLevelsSheet(true) },
                 onToggleSymbols = onToggleSymbols,
-                onToggleTheme = onToggleTheme,
                 onToggleSound = onToggleSound
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
-            Text(
-                text = stringResource(R.string.header_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = ext.textMuted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp)
-            )
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = if (uiState.backgroundSelection is BackgroundSelection.ClassicGradient) {
+                    Color.Transparent
+                } else {
+                    ext.glassSurface.copy(alpha = 0.72f)
+                }
+            ) {
+                Text(
+                    text = stringResource(R.string.header_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (uiState.backgroundSelection is BackgroundSelection.ClassicGradient) {
+                        ext.textMuted
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.90f)
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             StatsRow(
                 levelNumber = uiState.levelNumber,
+                difficultyLabel = uiState.difficultyTier.displayText,
                 moves = uiState.moves,
                 bestMoves = uiState.bestMovesForLevel,
                 onLevelClick = { onToggleLevelsSheet(true) }
@@ -195,7 +206,7 @@ fun WaterSortScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Main Interactive Tube Stage (scales automatically to available width & height)
+            // Main Interactive Tube Stage
             BoxWithConstraints(
                 modifier = Modifier
                     .weight(1f)
@@ -222,7 +233,6 @@ fun WaterSortScreen(
                 )
             }
 
-            // Contextual Stuck / Hint / Assist Banner
             StatusNoticeSlot(
                 isStuck = uiState.isStuck,
                 hintFrom = uiState.hintMove?.fromIndex,
@@ -232,7 +242,6 @@ fun WaterSortScreen(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Floating Glass Action Dock
             BottomControlDock(
                 canUndo = uiState.canUndo,
                 undoCount = uiState.undoStackSize,
@@ -252,7 +261,6 @@ fun WaterSortScreen(
             )
         }
 
-        // Animated Pouring Liquid Arc Overlay across measured tube anchors
         PourStreamOverlay(
             activePour = uiState.activePour,
             tubeAnchors = tubeAnchors,
@@ -270,14 +278,124 @@ fun WaterSortScreen(
         )
     }
 
+    if (uiState.showBackgroundSheet) {
+        BackgroundPickerSheet(
+            currentSelection = uiState.backgroundSelection,
+            backgroundDimAlpha = uiState.backgroundDimAlpha,
+            darkThemeEnabled = uiState.darkThemeEnabled,
+            savedCustomPhotos = uiState.savedCustomPhotos,
+            isUploading = uiState.isUploadingPhoto,
+            hasError = uiState.backgroundError,
+            onPhotoPicked = onPhotoPicked,
+            onSelectDefaultPhoto = onSelectDefaultPhoto,
+            onSelectClassicGradient = onSelectClassicGradient,
+            onSelectCustomPhoto = onSelectCustomPhoto,
+            onDeleteCustomPhoto = onDeleteCustomPhoto,
+            onDimChanged = onBackgroundDimChanged,
+            onToggleTheme = onToggleTheme,
+            onDismiss = { onToggleBackgroundSheet(false) }
+        )
+    }
+
     val winInfo = uiState.winInfo
-    if (winInfo != null) {
+    if (winInfo != null && !uiState.showLevelsSheet && !uiState.showBackgroundSheet) {
         WinCelebrationDialog(
             winInfo = winInfo,
             onNextLevel = onNextLevel,
+            onOpenLevels = onOpenLevelsFromWin,
             onReplay = onReplayLevel
         )
     }
+}
+
+@Composable
+private fun GameBackgroundLayer(
+    selection: BackgroundSelection,
+    dimAlpha: Float
+) {
+    val ext = LocalWaterSortColors.current
+
+    when (selection) {
+        is BackgroundSelection.ClassicGradient -> {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        drawRect(
+                            brush = Brush.verticalGradient(
+                                colors = listOf(ext.bgTop, ext.bgMid, ext.bgBottom)
+                            )
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(ext.glowPrimary, Color.Transparent),
+                                center = Offset(size.width * 0.18f, size.height * 0.14f),
+                                radius = size.width * 0.72f
+                            ),
+                            radius = size.width * 0.72f,
+                            center = Offset(size.width * 0.18f, size.height * 0.14f)
+                        )
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(ext.glowSecondary, Color.Transparent),
+                                center = Offset(size.width * 0.86f, size.height * 0.78f),
+                                radius = size.width * 0.68f
+                            ),
+                            radius = size.width * 0.68f,
+                            center = Offset(size.width * 0.86f, size.height * 0.78f)
+                        )
+                    }
+            )
+        }
+
+        is BackgroundSelection.DefaultPhoto -> {
+            Box(modifier = Modifier.fillMaxSize()) {
+                Image(
+                    painter = painterResource(id = R.drawable.bg_default_photo),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                PhotoReadabilityScrim(dimAlpha = dimAlpha, isDark = ext.isDark)
+            }
+        }
+
+        is BackgroundSelection.CustomPhoto -> {
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = File(selection.filePath),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                PhotoReadabilityScrim(dimAlpha = dimAlpha, isDark = ext.isDark)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhotoReadabilityScrim(
+    dimAlpha: Float,
+    isDark: Boolean
+) {
+    val baseColor = if (isDark) Color(0xFF0A0F1F) else Color(0xFFF4F7FF)
+    val edgeAlpha = (dimAlpha + 0.18f).coerceAtMost(0.85f)
+    val centerAlpha = dimAlpha.coerceIn(0.05f, 0.78f)
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(
+                    colors = listOf(
+                        baseColor.copy(alpha = edgeAlpha),
+                        baseColor.copy(alpha = centerAlpha),
+                        baseColor.copy(alpha = edgeAlpha)
+                    )
+                )
+            )
+    )
 }
 
 @Composable
@@ -286,10 +404,10 @@ private fun TopHeaderBar(
     totalColors: Int,
     soundEnabled: Boolean,
     symbolsEnabled: Boolean,
-    darkThemeEnabled: Boolean,
+    hasPhotoBackground: Boolean,
+    onOpenBackground: () -> Unit,
     onOpenLevels: () -> Unit,
     onToggleSymbols: () -> Unit,
-    onToggleTheme: () -> Unit,
     onToggleSound: () -> Unit
 ) {
     val ext = LocalWaterSortColors.current
@@ -310,7 +428,7 @@ private fun TopHeaderBar(
                     .clip(RoundedCornerShape(13.dp))
                     .background(
                         Brush.linearGradient(
-                            colors = listOf(primary.copy(alpha = 0.25f), ext.glassSurfaceElevated)
+                            colors = listOf(primary.copy(alpha = 0.28f), ext.glassSurfaceElevated)
                         )
                     ),
                 contentAlignment = Alignment.Center
@@ -319,7 +437,7 @@ private fun TopHeaderBar(
                     imageVector = Icons.Rounded.Science,
                     contentDescription = null,
                     tint = primary,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(22.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -333,9 +451,9 @@ private fun TopHeaderBar(
                 )
                 if (totalColors > 0) {
                     Text(
-                        text = "$completedTubes / $totalColors rang sorted",
+                        text = "$completedTubes / $totalColors sorted",
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (completedTubes == totalColors) ext.successAccent else ext.textMuted
+                        color = if (completedTubes == totalColors) ext.successAccent else MaterialTheme.colorScheme.onBackground.copy(alpha = 0.80f)
                     )
                 }
             }
@@ -345,6 +463,13 @@ private fun TopHeaderBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp)
         ) {
+            HeaderIconButton(
+                icon = Icons.Rounded.PhotoLibrary,
+                contentDescription = stringResource(R.string.cd_background_photo),
+                isActive = hasPhotoBackground,
+                testTag = "background_photo_button",
+                onClick = onOpenBackground
+            )
             HeaderIconButton(
                 icon = Icons.Rounded.GridView,
                 contentDescription = stringResource(R.string.cd_levels_button),
@@ -360,13 +485,6 @@ private fun TopHeaderBar(
                 isActive = symbolsEnabled,
                 testTag = "symbols_toggle_button",
                 onClick = onToggleSymbols
-            )
-            HeaderIconButton(
-                icon = if (darkThemeEnabled) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                contentDescription = stringResource(R.string.cd_theme_toggle),
-                isActive = false,
-                testTag = "theme_toggle_button",
-                onClick = onToggleTheme
             )
             HeaderIconButton(
                 icon = if (soundEnabled) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
@@ -399,12 +517,12 @@ private fun HeaderIconButton(
             .testTag(testTag)
     ) {
         Surface(
-            modifier = Modifier.size(38.dp),
+            modifier = Modifier.size(36.dp),
             shape = CircleShape,
-            color = if (isActive) primary.copy(alpha = 0.20f) else ext.glassSurface.copy(alpha = 0.85f),
+            color = if (isActive) primary.copy(alpha = 0.24f) else ext.glassSurface.copy(alpha = 0.86f),
             border = BorderStroke(
                 1.dp,
-                if (isActive) primary.copy(alpha = 0.65f) else ext.glassBorder
+                if (isActive) primary.copy(alpha = 0.72f) else ext.glassBorder
             )
         ) {
             Box(contentAlignment = Alignment.Center) {
@@ -412,7 +530,7 @@ private fun HeaderIconButton(
                     imageVector = icon,
                     contentDescription = contentDescription,
                     tint = if (isActive) primary else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
         }
@@ -422,6 +540,7 @@ private fun HeaderIconButton(
 @Composable
 private fun StatsRow(
     levelNumber: Int,
+    difficultyLabel: String,
     moves: Int,
     bestMoves: Int?,
     onLevelClick: () -> Unit
@@ -435,7 +554,7 @@ private fun StatsRow(
     ) {
         StatPillCard(
             value = levelNumber.toString(),
-            label = stringResource(R.string.stat_level),
+            label = difficultyLabel,
             accentColor = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .weight(1f)
@@ -474,7 +593,7 @@ private fun StatPillCard(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(20.dp),
-        color = ext.glassSurface.copy(alpha = 0.90f),
+        color = ext.glassSurface.copy(alpha = 0.84f),
         border = BorderStroke(1.dp, ext.glassBorder)
     ) {
         Column(
@@ -523,12 +642,11 @@ private fun TubeRackGrid(
     val maxPerRow = rows.maxOf { it.size }
     val rowCount = rows.size
 
-    // Compute ideal tube width & height from available container bounds so tubes never clip
     val hSpacing = if (maxPerRow >= 5) 4.dp else 10.dp
     val maxSlotWidth = (availableWidth - hSpacing * (maxPerRow - 1)) / maxPerRow
     val computedTubeWidth = (maxSlotWidth - 14.dp).coerceIn(42.dp, 64.dp)
 
-    val rowVerticalOverhead = 36.dp // top badge + lift headroom
+    val rowVerticalOverhead = 36.dp
     val vSpacing = if (rowCount >= 3) 8.dp else 18.dp
     val maxPerRowHeight = (availableHeight - vSpacing * (rowCount - 1)) / rowCount
     val computedTubeHeight = (maxPerRowHeight - rowVerticalOverhead)
@@ -630,8 +748,8 @@ private fun StatusNoticeSlot(
                     .padding(top = 6.dp)
                     .testTag("status_notice_banner"),
                 shape = RoundedCornerShape(14.dp),
-                color = bannerColor.copy(alpha = 0.14f),
-                border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.45f))
+                color = ext.glassSurface.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, bannerColor.copy(alpha = 0.65f))
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
@@ -675,7 +793,7 @@ private fun BottomControlDock(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        color = ext.glassSurface.copy(alpha = 0.94f),
+        color = ext.glassSurface.copy(alpha = 0.88f),
         border = BorderStroke(1.dp, ext.glassBorder),
         shadowElevation = 6.dp
     ) {

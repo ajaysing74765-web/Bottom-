@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<title>Boott</title>
+<meta name="claude:search" content="A 2D colour sorting puzzle for phones. Tap a tube, then tap another to pour liquid until every tube holds a single colour. Endless levels with more colours, undo, restart and an extra tube helper. Similar to Water Sort Puzzle or Ball Sort.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+--bg:#f2f0f7;--card:#fff;--text:#221f2e;--muted:#757085;--glass:rgba(120,120,150,.14);--edge:#b9b4c9;--accent:#6c4be0}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15131c;--card:#232030;--text:#f0eef7;--muted:#9a95ab;--glass:rgba(200,200,255,.08);--edge:#4a4560;--accent:#8c6bff}}
+:root[data-theme="dark"]{--bg:#15131c;--card:#232030;--text:#f0eef7;--muted:#9a95ab;--glass:rgba(200,200,255,.08);--edge:#4a4560;--accent:#8c6bff}
+*,*::before,*::after{box-sizing:inherit}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:16px;-webkit-user-select:none;user-select:none;touch-action:manipulation}
+h1{font-size:1.5rem;margin:8px 0 2px}
+p.sub{margin:0 0 14px;color:var(--muted);font-size:.9rem;text-align:center}
+.stats{display:flex;gap:10px;width:100%;max-width:420px;margin-bottom:10px}
+.stats div{flex:1;background:var(--card);border-radius:12px;padding:8px;text-align:center}
+.stats b{display:block;font-size:1.25rem}
+.stats span{font-size:.72rem;color:var(--muted)}
+.wrap{position:relative;width:100%;max-width:420px;flex:1}
+#tubes{display:flex;flex-wrap:wrap;justify-content:center;gap:34px 14px;padding:34px 8px 10px}
+.tube{width:46px;height:176px;border:3px solid var(--edge);border-top:0;border-radius:0 0 24px 24px;background:var(--glass);display:flex;flex-direction:column-reverse;overflow:hidden;transition:transform .15s;padding:2px}
+.tube.sel{transform:translateY(-22px);border-color:var(--accent)}
+.seg{height:40px;border-radius:6px;margin-top:2px;flex:none;display:flex;align-items:center;justify-content:center;color:rgba(255,255,255,.9);font-size:1.1rem;font-weight:700;text-shadow:0 0 3px rgba(0,0,0,.5)}
+.seg.drop{transform-origin:bottom;animation:fill .28s ease-out}
+@keyframes fill{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.row{display:flex;gap:10px;margin:14px 0;flex-wrap:wrap;justify-content:center}
+button{border:0;border-radius:10px;padding:12px 18px;font-size:1rem;font-weight:600;background:var(--card);color:var(--text)}
+button:disabled{opacity:.4}
+#win{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;background:rgba(0,0,0,.75);color:#fff;text-align:center;gap:10px;z-index:5}
+#win.show{display:flex}
+#win h2{margin:0;font-size:1.8rem}
+#win button{background:var(--accent);color:#fff;padding:12px 28px}
+#map{position:fixed;inset:0;display:none;background:var(--bg);z-index:6;overflow:auto;padding:20px;padding-top:calc(20px + env(safe-area-inset-top,0px))}
+#map.show{display:flex;justify-content:center}
+.mp{width:100%;max-width:420px;text-align:center}
+.mp h2{margin:8px 0}
+#grid{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin:14px 0}
+#grid button{padding:12px 0;font-size:1rem}
+#grid button.done{background:var(--accent);color:#fff}
+</style>
+</head>
+<body>
+<h1>🧪 Boott</h1>
+<p class="sub">Tube chuno, phir doosri tube par tap karke rang daalo. Har tube mein ek hi rang hona chahiye.</p>
+<div class="stats">
+<div><b id="lv">1</b><span id="lvl">Level</span></div>
+<div><b id="mv">0</b><span>Moves</span></div>
+<div><b id="bs">–</b><span>Best</span></div>
+</div>
+<div class="wrap"><div id="tubes"></div></div>
+<div class="row">
+<button id="undo">↩ Undo</button>
+<button id="restart">🔄 Restart</button>
+<button id="lvls">📋 Levels</button>
+<button id="add">➕ Tube</button>
+<button id="pat">🔣 Symbols</button>
+<button id="snd">🔊</button>
+</div>
+<div id="map"><div class="mp"><h2 id="mtitle">📋 Levels</h2><div id="grid"></div><div style="display:flex;gap:10px;justify-content:center;margin-bottom:12px"><button id="pp">◀</button><button id="pn">▶</button></div><button id="mapclose">Band karo</button></div></div>
+<div id="win"><h2>🎉 Level pura!</h2><div id="wt"></div><button id="next">Agla Level</button><button id="winmap" style="background:#fff;color:#222">📋 Levels</button></div>
+<script>
+var CAP=4,COL=['#e63946','#f4a261','#f1c40f','#2a9d8f','#4361ee','#9d4edd','#ff70a6','#8ac926','#00b4d8','#8d6e63','#6d6875','#1b4332'];
+var tubes=[],start=[],sel=-1,moves=0,level=1,hist=[],best={},added=false;
+var LEVELS=1000,seed=1,maxLevel=1,lastPour=null,soundOn=true,pat=false,ac=null,SYM=['●','▲','■','◆','★','♥','✚','☾','✿','⬣','♦','♣'];
+try{level=parseInt(localStorage.getItem('ws_level'))||1;best=JSON.parse(localStorage.getItem('ws_best')||'{}')||{}}catch(e){}
+maxLevel=Math.min(level,LEVELS);level=maxLevel;var box=document.getElementById('tubes'),win=document.getElementById('win');
+function copy(a){return a.map(function(t){return t.slice()})}
+function shuf(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(Math.random()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function won(){return tubes.every(function(t){return t.length===0||(t.length===CAP&&t.every(function(c){return c===t[0]}))})}
+function build(sl){sl=sl||0;
+  var P=params(level),nc=P.c,u=[];seed=level*7919+sl;
+  for(var c=0;c<nc;c++)for(var k=0;k<CAP;k++)u.push(c);
+  tubes=[];
+  for(var i=0;i<nc;i++)tubes.push(u.slice(i*CAP,i*CAP+CAP));
+  for(var q=0;q<P.e;q++)tubes.push([]);scramble(P.s);
+  if(won())return build(sl+1);
+  start=copy(tubes);reset();
+}
+function reset(){tubes=copy(start);sel=-1;lastPour=null;moves=0;hist=[];added=false;win.classList.remove('show');render()}
+function render(){
+  box.innerHTML='';
+  tubes.forEach(function(t,i){
+    var d=document.createElement('div');d.className='tube'+(i===sel?' sel':'');
+    t.forEach(function(c,k){var s=document.createElement('div');s.className='seg'+(lastPour&&lastPour.to===i&&k>=t.length-lastPour.n?' drop':'');s.style.background=COL[c];if(pat)s.textContent=SYM[c];d.appendChild(s)});
+    d.onclick=function(){tap(i)};box.appendChild(d);
+  });
+  document.getElementById('lv').textContent=level;document.getElementById('lvl').textContent=diff(level);
+  document.getElementById('mv').textContent=moves;
+  document.getElementById('bs').textContent=best[level]||'–';
+  document.getElementById('undo').disabled=!hist.length;
+  document.getElementById('add').disabled=added;
+}
+function tap(i){lastPour=null;ensureAudio();
+  if(win.classList.contains('show'))return;
+  if(sel<0){if(tubes[i].length){sel=i;bubble(0)}render();return}
+  if(sel===i){sel=-1;render();return}
+  var from=tubes[sel],to=tubes[i],col=from[from.length-1];
+  if(to.length>=CAP||(to.length&&to[to.length-1]!==col)){sel=to.length?i:-1;render();return}
+  hist.push({t:copy(tubes),a:added});
+  var n0=to.length;while(from.length&&from[from.length-1]===col&&to.length<CAP)to.push(from.pop());lastPour={to:i,n:to.length-n0};for(var b=0;b<lastPour.n;b++)bubble(b*.09);
+  moves++;sel=-1;render();
+  if(won())finish();
+}
+function finish(){
+  winSound();
+  var isBest=!best[level]||moves<best[level];
+  if(isBest)best[level]=moves;
+  try{localStorage.setItem('ws_best',JSON.stringify(best));maxLevel=Math.max(maxLevel,Math.min(level+1,LEVELS));localStorage.setItem('ws_level',String(maxLevel))}catch(e){}
+  document.getElementById('wt').textContent='Level '+level+' · '+moves+' moves'+(isBest?' · Naya best! 🏆':'');
+  document.getElementById('bs').textContent=best[level];
+  win.classList.add('show');
+}
+document.getElementById('undo').onclick=function(){
+  var h=hist.pop();if(!h)return;tubes=h.t;added=h.a;sel=-1;lastPour=null;moves=Math.max(0,moves-1);render();
+};
+document.getElementById('restart').onclick=reset;
+document.getElementById('add').onclick=function(){if(added)return;hist.push({t:copy(tubes),a:added});tubes.push([]);added=true;lastPour=null;render()};
+document.getElementById('next').onclick=function(){if(level>=LEVELS){openMap();return}level++;build()};
+function rnd(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}
+function shufS(a){for(var i=a.length-1;i>0;i--){var j=Math.floor(rnd()*(i+1)),t=a[i];a[i]=a[j];a[j]=t}return a}
+function openMapOld(){var g=document.getElementById('grid');g.innerHTML='';for(var n=1;n<=LEVELS;n++){(function(n){var b=document.createElement('button');b.textContent=n>maxLevel?'🔒':n;if(n>maxLevel)b.disabled=true;if(best[n])b.className='done';b.onclick=function(){level=n;document.getElementById('map').classList.remove('show');build()};g.appendChild(b)})(n)}document.getElementById('map').classList.add('show')}
+function params(l){var c,e=2,s;
+  if(l<=300){c=Math.min(3+Math.floor((l-1)/75),6);s=c*14+((l-1)%75)}
+  else if(l<=700){c=Math.min(6+Math.floor((l-301)/100),9);s=c*20+((l-301)%100)}
+  else{c=Math.min(9+Math.floor((l-701)/75),12);s=c*30+((l-701)%75)*2;if(l>=951)e=1}
+  return{c:c,e:e,s:s}}
+function diff(l){return l<=300?'🟢 Easy':l<=700?'🟡 Medium':'🔴 Hard'}
+function scramble(n){
+  for(var s=0;s<n;s++){
+    for(var tr=0;tr<40;tr++){
+      var y=Math.floor(rnd()*tubes.length),Y=tubes[y];
+      if(!Y.length)continue;
+      var c=Y[Y.length-1];
+      if(Y.length>1&&Y[Y.length-2]!==c)continue;
+      var x=Math.floor(rnd()*tubes.length);
+      if(x===y||tubes[x].length>=CAP)continue;
+      tubes[x].push(Y.pop());break;
+    }
+  }
+}
+var page=0;
+function openMap(){page=Math.floor((level-1)/50);drawMap();document.getElementById('map').classList.add('show')}
+function drawMap(){var g=document.getElementById('grid');g.innerHTML='';var a=page*50+1,z=Math.min(a+49,LEVELS);
+  document.getElementById('mtitle').textContent=diff(a)+' · '+a+'–'+z;
+  for(var n=a;n<=z;n++){(function(n){var b=document.createElement('button');b.textContent=n>maxLevel?'🔒':n;if(n>maxLevel)b.disabled=true;if(best[n])b.className='done';b.onclick=function(){level=n;document.getElementById('map').classList.remove('show');build()};g.appendChild(b)})(n)}
+  document.getElementById('pp').disabled=page<=0;document.getElementById('pn').disabled=a+50>LEVELS}
+document.getElementById('pp').onclick=function(){if(page>0){page--;drawMap()}};
+document.getElementById('pn').onclick=function(){if((page+1)*50<LEVELS){page++;drawMap()}};
+document.getElementById('lvls').onclick=openMap;
+document.getElementById('winmap').onclick=openMap;
+document.getElementById('mapclose').onclick=function(){document.getElementById('map').classList.remove('show')};
+function ensureAudio(){if(ac||!soundOn)return;try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}
+function beep(f,d,t){if(!soundOn||!ac)return;try{var o=ac.createOscillator(),gn=ac.createGain(),s=ac.currentTime+(t||0);o.frequency.value=f;o.type='sine';o.connect(gn);gn.connect(ac.destination);gn.gain.setValueAtTime(.08,s);gn.gain.exponentialRampToValueAtTime(.001,s+d);o.start(s);o.stop(s+d)}catch(e){}}
+function winSound(){beep(523,.15,0);beep(659,.15,.15);beep(784,.35,.3)}
+function bubble(t){if(!soundOn||!ac)return;try{var o=ac.createOscillator(),gn=ac.createGain(),s=ac.currentTime+(t||0),f=280+Math.random()*220;o.type='sine';o.frequency.setValueAtTime(f,s);o.frequency.exponentialRampToValueAtTime(f*2.8,s+.11);o.connect(gn);gn.connect(ac.destination);gn.gain.setValueAtTime(.0001,s);gn.gain.exponentialRampToValueAtTime(.18,s+.02);gn.gain.exponentialRampToValueAtTime(.0001,s+.13);o.start(s);o.stop(s+.14)}catch(e){}}
+document.getElementById('snd').onclick=function(){soundOn=!soundOn;this.textContent=soundOn?'🔊':'🔇';if(soundOn)ensureAudio()};
+document.getElementById('pat').onclick=function(){pat=!pat;try{localStorage.setItem('ws_pat',pat?'1':'0')}catch(e){}lastPour=null;render()};
+try{pat=localStorage.getItem('ws_pat')==='1'}catch(e){}
+build();
+</script>
+</body>
+</html>

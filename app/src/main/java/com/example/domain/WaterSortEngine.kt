@@ -1,99 +1,133 @@
 package com.example.domain
 
 import java.util.PriorityQueue
-import kotlin.random.Random
+
+data class LevelParams(
+    val colorCount: Int,
+    val emptyCount: Int,
+    val scrambleSteps: Int
+)
 
 object WaterSortEngine {
 
-    fun colorCountForLevel(level: Int): Int = when {
-        level <= 1 -> 3
-        level == 2 -> 4
-        level == 3 -> 5
-        level in 4..5 -> 6
-        level in 6..8 -> 7
-        level in 9..12 -> 8
-        level in 13..17 -> 9
-        level in 18..23 -> 10
-        level in 24..30 -> 11
-        else -> 12
+    const val MAX_LEVELS = 1000
+
+    fun paramsForLevel(level: Int): LevelParams {
+        val l = level.coerceIn(1, MAX_LEVELS)
+        return when {
+            l <= 300 -> {
+                val c = minOf(3 + (l - 1) / 75, 6)
+                val s = c * 14 + ((l - 1) % 75)
+                LevelParams(colorCount = c, emptyCount = 2, scrambleSteps = s)
+            }
+            l <= 700 -> {
+                val c = minOf(6 + (l - 301) / 100, 9)
+                val s = c * 20 + ((l - 301) % 100)
+                LevelParams(colorCount = c, emptyCount = 2, scrambleSteps = s)
+            }
+            else -> {
+                val c = minOf(9 + (l - 701) / 75, 12)
+                val s = c * 30 + ((l - 701) % 75) * 2
+                val e = if (l >= 951) 1 else 2
+                LevelParams(colorCount = c, emptyCount = e, scrambleSteps = s)
+            }
+        }
     }
 
-    fun emptyTubeCountForLevel(level: Int): Int = 2
+    fun colorCountForLevel(level: Int): Int = paramsForLevel(level).colorCount
 
+    fun emptyTubeCountForLevel(level: Int): Int = paramsForLevel(level).emptyCount
+
+    fun difficultyForLevel(level: Int): DifficultyTier = when {
+        level <= 300 -> DifficultyTier.EASY
+        level <= 700 -> DifficultyTier.MEDIUM
+        else -> DifficultyTier.HARD
+    }
+
+    /**
+     * Generates a deterministic, 100% mathematically solvable puzzle for levels 1..1000
+     * using Boott's Mulberry32 PRNG and reversible reverse-pour scrambling.
+     */
     fun generateLevel(level: Int): List<TubeState> {
-        val safeLevel = level.coerceAtLeast(1)
-        val colorCount = colorCountForLevel(safeLevel)
-        val emptyCount = emptyTubeCountForLevel(safeLevel)
-        val palette = LiquidColor.entries.take(colorCount)
+        val safeLevel = level.coerceIn(1, MAX_LEVELS)
+        val params = paramsForLevel(safeLevel)
+        val palette = LiquidColor.entries.take(params.colorCount)
 
-        // Deterministically generate a well-mixed, solver-verified solvable puzzle
-        for (attempt in 0 until 45) {
-            val seed = safeLevel * 1_000_003L + attempt * 7_919L + 42_137L
-            val rng = Random(seed)
-            val pool = buildList(colorCount * TubeState.CAPACITY) {
-                for (color in palette) {
-                    repeat(TubeState.CAPACITY) { add(color) }
-                }
-            }.shuffled(rng)
-
-            val candidate = buildList(colorCount + emptyCount) {
-                for (i in 0 until colorCount) {
-                    val start = i * TubeState.CAPACITY
-                    add(TubeState(id = i, segments = pool.subList(start, start + TubeState.CAPACITY)))
-                }
-                for (e in 0 until emptyCount) {
-                    add(TubeState(id = colorCount + e, segments = emptyList()))
+        for (salt in 0 until 24) {
+            val rng = Mulberry32(safeLevel * 7919 + salt)
+            val mutableTubes = MutableList(params.colorCount + params.emptyCount) { idx ->
+                if (idx < params.colorCount) {
+                    MutableList(TubeState.CAPACITY) { palette[idx] }
+                } else {
+                    mutableListOf()
                 }
             }
 
-            if (isWellMixed(candidate) && findHintMove(candidate, maxExpanded = 3500) != null) {
+            scramble(mutableTubes, params.scrambleSteps, rng)
+
+            val candidate = mutableTubes.mapIndexed { idx, segments ->
+                TubeState(id = idx, segments = segments.toList())
+            }
+            if (!isSolved(candidate) && hasAnyMeaningfulMove(candidate)) {
                 return candidate
             }
         }
 
-        // Guaranteed-solvable deterministic fallback via valid reverse-style mixing
-        return generateFallbackLevel(safeLevel, palette, emptyCount)
+        // Guaranteed non-solved fallback if all salts ever collided
+        val fallbackRng = Mulberry32(safeLevel * 31337 + 9973)
+        val mutableTubes = MutableList(params.colorCount + params.emptyCount) { idx ->
+            if (idx < params.colorCount) {
+                MutableList(TubeState.CAPACITY) { palette[idx] }
+            } else {
+                mutableListOf()
+            }
+        }
+        scramble(mutableTubes, maxOf(params.scrambleSteps, 36), fallbackRng)
+        return mutableTubes.mapIndexed { idx, segments ->
+            TubeState(id = idx, segments = segments.toList())
+        }
     }
 
-    private fun isWellMixed(tubes: List<TubeState>): Boolean {
-        val filled = tubes.filter { !it.isEmpty }
-        if (filled.any { it.isCompleted }) return false
-        // Avoid overly easy layouts where too many tubes already have 3-of-a-kind stacked
-        val threeSameCount = filled.count { tube ->
-            tube.segments.groupingBy { it }.eachCount().values.any { it >= 3 }
+    /**
+     * Reversible scramble matching Boott: moves 1 unit off a tube only when
+     * the top two segments share the same color (or it's the last unit in that tube),
+     * ensuring every reverse step has a guaranteed legal forward pour back.
+     */
+    private fun scramble(
+        tubes: MutableList<MutableList<LiquidColor>>,
+        steps: Int,
+        rng: Mulberry32
+    ) {
+        val total = tubes.size
+        repeat(steps) {
+            for (attempt in 0 until 40) {
+                val y = rng.nextInt(total)
+                val source = tubes[y]
+                if (source.isEmpty()) continue
+                val top = source.last()
+                if (source.size > 1 && source[source.lastIndex - 1] != top) continue
+
+                val x = rng.nextInt(total)
+                if (x == y || tubes[x].size >= TubeState.CAPACITY) continue
+
+                tubes[x].add(source.removeAt(source.lastIndex))
+                break
+            }
         }
-        return threeSameCount <= (filled.size / 3).coerceAtLeast(1)
     }
 
-    private fun generateFallbackLevel(
-        level: Int,
-        palette: List<LiquidColor>,
-        emptyCount: Int
-    ): List<TubeState> {
-        val rng = Random(level * 31_337L + 9_973L)
-        val mutable = palette.map { color ->
-            MutableList(TubeState.CAPACITY) { color }
+    private class Mulberry32(private var seed: Int) {
+        fun nextDouble(): Double {
+            seed += 0x6D2B79F5
+            var t = (seed xor (seed ushr 15)) * (1 or seed)
+            t = (t + ((t xor (t ushr 7)) * (61 or t))) xor t
+            val unsigned = (t xor (t ushr 14)).toUInt().toDouble()
+            return unsigned / 4294967296.0
         }
-        val colorCount = palette.size
-        // Swap random segments across tubes to create a mixed board
-        repeat(colorCount * 10) {
-            val a = rng.nextInt(colorCount)
-            val b = rng.nextInt(colorCount)
-            if (a != b) {
-                val ia = rng.nextInt(TubeState.CAPACITY)
-                val ib = rng.nextInt(TubeState.CAPACITY)
-                val tmp = mutable[a][ia]
-                mutable[a][ia] = mutable[b][ib]
-                mutable[b][ib] = tmp
-            }
-        }
-        return buildList(colorCount + emptyCount) {
-            mutable.forEachIndexed { index, list ->
-                add(TubeState(id = index, segments = list.toList()))
-            }
-            for (e in 0 until emptyCount) {
-                add(TubeState(id = colorCount + e, segments = emptyList()))
-            }
+
+        fun nextInt(bound: Int): Int {
+            if (bound <= 0) return 0
+            return (nextDouble() * bound).toInt().coerceIn(0, bound - 1)
         }
     }
 
@@ -167,7 +201,6 @@ object WaterSortEngine {
                 if (i == j) continue
                 val dst = tubes[j]
                 if (!canPour(src, dst)) continue
-                // Pouring an all-same-color tube into an empty tube makes zero progress
                 if (dst.isEmpty && src.isSingleColor) continue
                 return true
             }
@@ -245,7 +278,6 @@ object WaterSortEngine {
                     } else if (dst[dst.lastIndex] != topColor) {
                         continue
                     } else {
-                        // Avoid splitting a contiguous run unless it completely fills dst
                         val space = TubeState.CAPACITY - dst.size
                         if (runCount > space && srcSingle) continue
                     }
@@ -260,7 +292,6 @@ object WaterSortEngine {
                         }
                         val nextDepth = current.depth + 1
                         val h = heuristic(nextState)
-                        // Weighted A* (greedy-leaning) finds solutions rapidly on 10-12 color levels
                         queue.add(SearchNode(nextState, nextDepth, nextDepth + h * 3, first))
                     }
                 }

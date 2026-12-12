@@ -1,13 +1,17 @@
 <resources>
-    <string name="app_name">Water Sort</string>
+    <string name="app_name">Boott</string>
     <string name="header_subtitle">Tube chuno, phir doosri tube par tap karke rang daalo. Har tube mein ek hi rang hona chahiye.</string>
     <string name="stat_level">Level</string>
     <string name="stat_moves">Moves</string>
     <string name="stat_best">Best</string>
     <string name="stat_dash">–</string>
 
-    <string name="action_undo">Wapas</string>
-    <string name="action_restart">Phir se</string>
+    <string name="diff_easy">Easy</string>
+    <string name="diff_medium">Medium</string>
+    <string name="diff_hard">Hard</string>
+
+    <string name="action_undo">Undo</string>
+    <string name="action_restart">Restart</string>
     <string name="action_hint">Madad</string>
     <string name="action_add_tube">+1 Tube</string>
 
@@ -15,21 +19,26 @@
     <string name="win_summary_new_best">Level %1$d · %2$d moves · Naya best! 🏆</string>
     <string name="win_summary_with_best">Level %1$d · %2$d moves · Best: %3$d</string>
     <string name="win_next_level">Agla Level</string>
+    <string name="win_levels">Levels</string>
     <string name="win_replay">Phir khelo</string>
 
-    <string name="stuck_banner">Koi chaal nahi bachi — Wapas, +1 Tube ya Phir se chuno</string>
+    <string name="stuck_banner">Koi chaal nahi bachi — Undo, +1 Tube ya Restart chuno</string>
     <string name="hint_active_banner">Hint: Tube %1$d se Tube %2$d mein daalo</string>
-    <string name="hint_none_banner">Is state se seedha hal nahi mila — Wapas ya +1 Tube chuno</string>
+    <string name="hint_none_banner">Is state se seedha hal nahi mila — Undo ya +1 Tube chuno</string>
     <string name="extra_tube_added">Ek khaali tube jod di gayi!</string>
 
-    <string name="levels_sheet_title">Levels Chuno</string>
-    <string name="levels_sheet_subtitle">%1$d levels pure · Kul %2$d stars</string>
+    <string name="levels_sheet_title">Levels</string>
+    <string name="levels_sheet_page_title">%1$s · %2$d–%3$d</string>
+    <string name="levels_sheet_subtitle">%1$d / 1000 pure · Kul %2$d stars</string>
+    <string name="levels_close">Band karo</string>
     <string name="level_card_label">Level %1$d</string>
     <string name="level_card_best">Best: %1$d</string>
     <string name="level_card_new">Khelo</string>
     <string name="level_card_locked">Band</string>
 
     <string name="cd_levels_button">Levels dekho</string>
+    <string name="cd_prev_page">Pichla page</string>
+    <string name="cd_next_page">Agla page</string>
     <string name="cd_sound_on">Awaaz band karo</string>
     <string name="cd_sound_off">Awaaz chalu karo</string>
     <string name="cd_symbols_on">Rang ke nishan band karo</string>
@@ -39,4 +48,15 @@
     <string name="cd_tube_filled">Tube %1$d, %2$d rang, upar %3$s</string>
     <string name="cd_tube_completed">Tube %1$d, puri tarah %2$s se bhari</string>
     <string name="cd_close_dialog">Band karo</string>
+    <string name="cd_background_photo">Background photo badlo</string>
+    <string name="cd_delete_photo">Photo hatao</string>
+
+    <string name="bg_sheet_title">Background Photo</string>
+    <string name="bg_sheet_subtitle">Apni photo upload karo ya neeche se chuno</string>
+    <string name="bg_upload_button">Photo Upload Karo</string>
+    <string name="bg_default_label">Default Photo</string>
+    <string name="bg_gradient_label">Classic Glow</string>
+    <string name="bg_custom_label">Meri Photo</string>
+    <string name="bg_dim_label">Background Dim: %1$d%%</string>
+    <string name="bg_upload_error">Photo load nahi ho saki, doosri photo chuno</string>
 </resources>

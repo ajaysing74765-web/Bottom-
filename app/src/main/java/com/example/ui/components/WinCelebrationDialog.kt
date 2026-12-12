@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.EmojiEvents
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.StarBorder
@@ -60,6 +61,7 @@ import kotlinx.coroutines.delay
 fun WinCelebrationDialog(
     winInfo: WinBannerInfo,
     onNextLevel: () -> Unit,
+    onOpenLevels: () -> Unit,
     onReplay: () -> Unit
 ) {
     val ext = LocalWaterSortColors.current
@@ -74,7 +76,7 @@ fun WinCelebrationDialog(
     }
 
     Dialog(
-        onDismissRequest = { /* Keep focus on Next / Replay actions */ },
+        onDismissRequest = { /* Keep focus on explicit celebration actions */ },
         properties = DialogProperties(
             dismissOnBackPress = false,
             dismissOnClickOutside = false,
@@ -106,7 +108,6 @@ fun WinCelebrationDialog(
                         .padding(horizontal = 24.dp, vertical = 28.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    // Glowing trophy emblem
                     Box(
                         modifier = Modifier
                             .size(72.dp)
@@ -131,7 +132,6 @@ fun WinCelebrationDialog(
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Animated 3-Star Rating Row
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -207,7 +207,7 @@ fun WinCelebrationDialog(
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(24.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
 
                     Button(
                         onClick = onNextLevel,
@@ -222,12 +222,20 @@ fun WinCelebrationDialog(
                         )
                     ) {
                         Text(
-                            text = stringResource(R.string.win_next_level),
+                            text = if (winInfo.isFinalLevel) {
+                                stringResource(R.string.win_levels)
+                            } else {
+                                stringResource(R.string.win_next_level)
+                            },
                             style = MaterialTheme.typography.titleMedium
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            imageVector = if (winInfo.isFinalLevel) {
+                                Icons.Rounded.GridView
+                            } else {
+                                Icons.AutoMirrored.Rounded.ArrowForward
+                            },
                             contentDescription = null,
                             modifier = Modifier.size(20.dp)
                         )
@@ -235,27 +243,55 @@ fun WinCelebrationDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    OutlinedButton(
-                        onClick = onReplay,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("replay_level_button"),
-                        shape = RoundedCornerShape(16.dp),
-                        border = BorderStroke(1.dp, ext.glassBorder)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Replay,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = stringResource(R.string.win_replay),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
+                        OutlinedButton(
+                            onClick = onOpenLevels,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("win_levels_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, ext.glassBorder)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.GridView,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.win_levels),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = onReplay,
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .testTag("replay_level_button"),
+                            shape = RoundedCornerShape(16.dp),
+                            border = BorderStroke(1.dp, ext.glassBorder)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Replay,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = stringResource(R.string.win_replay),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                        }
                     }
                 }
             }

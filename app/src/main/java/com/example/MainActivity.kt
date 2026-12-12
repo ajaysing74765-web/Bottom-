@@ -12,6 +12,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.data.local.BackgroundPhotoStorage
 import com.example.data.local.WaterSortDatabase
 import com.example.data.repository.WaterSortRepository
 import com.example.ui.WaterSortScreen
@@ -28,9 +29,13 @@ class MainActivity : ComponentActivity() {
 
         val database = WaterSortDatabase.getInstance(applicationContext)
         val repository = WaterSortRepository(database.waterSortDao())
+        val photoStorage = BackgroundPhotoStorage(applicationContext)
         val factory = viewModelFactory {
             initializer {
-                WaterSortViewModel(repository = repository)
+                WaterSortViewModel(
+                    repository = repository,
+                    photoStorage = photoStorage
+                )
             }
         }
 
@@ -59,9 +64,17 @@ class MainActivity : ComponentActivity() {
                     onHint = viewModel::onRequestHint,
                     onAddExtraTube = viewModel::onAddExtraTube,
                     onNextLevel = viewModel::onNextLevel,
+                    onOpenLevelsFromWin = viewModel::onOpenLevelsFromWin,
                     onReplayLevel = viewModel::onReplayLevel,
                     onSelectLevel = viewModel::onSelectLevel,
                     onToggleLevelsSheet = viewModel::onToggleLevelsSheet,
+                    onToggleBackgroundSheet = viewModel::onToggleBackgroundSheet,
+                    onPhotoPicked = viewModel::onPhotoPicked,
+                    onSelectDefaultPhoto = viewModel::onSelectDefaultPhoto,
+                    onSelectClassicGradient = viewModel::onSelectClassicGradient,
+                    onSelectCustomPhoto = viewModel::onSelectCustomPhoto,
+                    onDeleteCustomPhoto = viewModel::onDeleteCustomPhoto,
+                    onBackgroundDimChanged = viewModel::onBackgroundDimChanged,
                     onToggleSound = viewModel::onToggleSound,
                     onToggleSymbols = viewModel::onToggleSymbols,
                     onToggleTheme = viewModel::onToggleTheme

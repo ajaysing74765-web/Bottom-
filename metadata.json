@@ -1,6 +1,6 @@
 {
-  "name": "Water Sort",
-  "description": "Color-sorting liquid puzzle game with progressive levels, move tracking, personal bests, and cloud sync.",
+  "name": "Boott",
+  "description": "Boott 2D color-sorting liquid puzzle with 1,000 Easy, Medium, and Hard levels, undo, hints, extra tube assist, and symbol mode.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

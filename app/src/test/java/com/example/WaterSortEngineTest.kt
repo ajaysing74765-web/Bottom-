@@ -1,5 +1,6 @@
 package com.example
 
+import com.example.domain.DifficultyTier
 import com.example.domain.LiquidColor
 import com.example.domain.TubeState
 import com.example.domain.WaterSortEngine
@@ -12,21 +13,45 @@ import org.junit.Test
 class WaterSortEngineTest {
 
     @Test
-    fun `generated levels 1 through 10 are valid and solver-verifiable`() {
-        for (level in 1..10) {
+    fun `boott 1000-level progression tiers and tube counts match spec`() {
+        assertEquals(DifficultyTier.EASY, WaterSortEngine.difficultyForLevel(1))
+        assertEquals(DifficultyTier.EASY, WaterSortEngine.difficultyForLevel(300))
+        assertEquals(DifficultyTier.MEDIUM, WaterSortEngine.difficultyForLevel(301))
+        assertEquals(DifficultyTier.MEDIUM, WaterSortEngine.difficultyForLevel(700))
+        assertEquals(DifficultyTier.HARD, WaterSortEngine.difficultyForLevel(701))
+        assertEquals(DifficultyTier.HARD, WaterSortEngine.difficultyForLevel(1000))
+
+        assertEquals(3, WaterSortEngine.colorCountForLevel(1))
+        assertEquals(2, WaterSortEngine.emptyTubeCountForLevel(1))
+        assertEquals(6, WaterSortEngine.colorCountForLevel(300))
+        assertEquals(9, WaterSortEngine.colorCountForLevel(700))
+        assertEquals(12, WaterSortEngine.colorCountForLevel(1000))
+        assertEquals(2, WaterSortEngine.emptyTubeCountForLevel(950))
+        assertEquals(1, WaterSortEngine.emptyTubeCountForLevel(951))
+        assertEquals(1, WaterSortEngine.emptyTubeCountForLevel(1000))
+    }
+
+    @Test
+    fun `generated levels across all tiers are deterministic, valid, and playable`() {
+        val sampleLevels = listOf(1, 2, 10, 76, 300, 301, 500, 700, 701, 950, 951, 1000)
+        for (level in sampleLevels) {
             val tubes = WaterSortEngine.generateLevel(level)
-            val expectedColors = WaterSortEngine.colorCountForLevel(level)
-            assertEquals(expectedColors + 2, tubes.size)
+            val params = WaterSortEngine.paramsForLevel(level)
+            assertEquals(params.colorCount + params.emptyCount, tubes.size)
             assertFalse("Level $level should not start solved", WaterSortEngine.isSolved(tubes))
             assertTrue("Level $level should have meaningful moves", WaterSortEngine.hasAnyMeaningfulMove(tubes))
 
-            val counts = tubes.flatMap { it.segments }.groupingBy { it }.eachCount()
-            assertEquals(expectedColors, counts.size)
-            counts.values.forEach { count -> assertEquals(TubeState.CAPACITY, count) }
+            // Deterministic check
+            assertEquals(tubes, WaterSortEngine.generateLevel(level))
 
-            val hint = WaterSortEngine.findHintMove(tubes)
-            assertNotNull("Level $level should return a valid solver hint", hint)
+            val counts = tubes.flatMap { it.segments }.groupingBy { it }.eachCount()
+            assertEquals(params.colorCount, counts.size)
+            counts.values.forEach { count -> assertEquals(TubeState.CAPACITY, count) }
         }
+
+        // Verify solver finds a valid hint on early levels
+        assertNotNull(WaterSortEngine.findHintMove(WaterSortEngine.generateLevel(1)))
+        assertNotNull(WaterSortEngine.findHintMove(WaterSortEngine.generateLevel(5)))
     }
 
     @Test

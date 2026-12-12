@@ -40,6 +40,14 @@ import com.example.ui.theme.LiquidVioletBase
 import com.example.ui.theme.LiquidVioletDeep
 import com.example.ui.theme.LiquidVioletTop
 
+enum class DifficultyTier(val badgeEmoji: String, val label: String) {
+    EASY("\uD83D\uDFE2", "Easy"),
+    MEDIUM("\uD83D\uDFE1", "Medium"),
+    HARD("\uD83D\uDD34", "Hard");
+
+    val displayText: String get() = "$badgeEmoji $label"
+}
+
 enum class LiquidColor(
     val base: Color,
     val highlight: Color,
@@ -48,17 +56,17 @@ enum class LiquidColor(
     val symbolTag: String
 ) {
     CORAL(LiquidCoralBase, LiquidCoralTop, LiquidCoralDeep, "Laal", "●"),
-    CYAN(LiquidCyanBase, LiquidCyanTop, LiquidCyanDeep, "Aasmani", "◆"),
-    GOLD(LiquidGoldBase, LiquidGoldTop, LiquidGoldDeep, "Peela", "★"),
-    EMERALD(LiquidEmeraldBase, LiquidEmeraldTop, LiquidEmeraldDeep, "Hara", "▲"),
-    VIOLET(LiquidVioletBase, LiquidVioletTop, LiquidVioletDeep, "Baingani", "■"),
-    TANGERINE(LiquidTangerineBase, LiquidTangerineTop, LiquidTangerineDeep, "Narangi", "✚"),
-    PINK(LiquidPinkBase, LiquidPinkTop, LiquidPinkDeep, "Gulabi", "♥"),
-    COBALT(LiquidCobaltBase, LiquidCobaltTop, LiquidCobaltDeep, "Neela", "◉"),
-    LIME(LiquidLimeBase, LiquidLimeTop, LiquidLimeDeep, "Nimbu", "✦"),
-    TEAL(LiquidTealBase, LiquidTealTop, LiquidTealDeep, "Firozi", "▼"),
-    CRIMSON(LiquidCrimsonBase, LiquidCrimsonTop, LiquidCrimsonDeep, "Gehra Laal", "✕"),
-    ROSE_GOLD(LiquidRoseGoldBase, LiquidRoseGoldTop, LiquidRoseGoldDeep, "Sunehra", "◈")
+    TANGERINE(LiquidTangerineBase, LiquidTangerineTop, LiquidTangerineDeep, "Narangi", "▲"),
+    GOLD(LiquidGoldBase, LiquidGoldTop, LiquidGoldDeep, "Peela", "■"),
+    EMERALD(LiquidEmeraldBase, LiquidEmeraldTop, LiquidEmeraldDeep, "Hara", "◆"),
+    COBALT(LiquidCobaltBase, LiquidCobaltTop, LiquidCobaltDeep, "Neela", "★"),
+    VIOLET(LiquidVioletBase, LiquidVioletTop, LiquidVioletDeep, "Baingani", "♥"),
+    PINK(LiquidPinkBase, LiquidPinkTop, LiquidPinkDeep, "Gulabi", "✚"),
+    LIME(LiquidLimeBase, LiquidLimeTop, LiquidLimeDeep, "Nimbu", "☾"),
+    CYAN(LiquidCyanBase, LiquidCyanTop, LiquidCyanDeep, "Aasmani", "✿"),
+    ROSE_GOLD(LiquidRoseGoldBase, LiquidRoseGoldTop, LiquidRoseGoldDeep, "Sunehra", "⬣"),
+    CRIMSON(LiquidCrimsonBase, LiquidCrimsonTop, LiquidCrimsonDeep, "Gehra Laal", "♦"),
+    TEAL(LiquidTealBase, LiquidTealTop, LiquidTealDeep, "Firozi", "♣")
 }
 
 @Immutable
@@ -121,12 +129,21 @@ data class WinBannerInfo(
     val moves: Int,
     val bestMoves: Int,
     val isNewBest: Boolean,
-    val stars: Int
+    val stars: Int,
+    val isFinalLevel: Boolean = false
 )
+
+@Immutable
+sealed interface BackgroundSelection {
+    data object DefaultPhoto : BackgroundSelection
+    data object ClassicGradient : BackgroundSelection
+    data class CustomPhoto(val fileName: String, val filePath: String) : BackgroundSelection
+}
 
 @Immutable
 data class WaterSortUiState(
     val levelNumber: Int = 1,
+    val difficultyTier: DifficultyTier = DifficultyTier.EASY,
     val tubes: List<TubeState> = emptyList(),
     val selectedTubeIndex: Int? = null,
     val moves: Int = 0,
@@ -149,7 +166,13 @@ data class WaterSortUiState(
     val symbolsEnabled: Boolean = false,
     val darkThemeEnabled: Boolean = true,
     val recordsByLevel: Map<Int, LevelRecordEntity> = emptyMap(),
-    val showLevelsSheet: Boolean = false
+    val showLevelsSheet: Boolean = false,
+    val backgroundSelection: BackgroundSelection = BackgroundSelection.DefaultPhoto,
+    val backgroundDimAlpha: Float = 0.40f,
+    val savedCustomPhotos: List<com.example.data.local.SavedBackgroundPhoto> = emptyList(),
+    val showBackgroundSheet: Boolean = false,
+    val isUploadingPhoto: Boolean = false,
+    val backgroundError: Boolean = false
 ) {
     val canUndo: Boolean get() = undoStackSize > 0 && !isLevelComplete
     val completedTubesCount: Int get() = tubes.count { it.isCompleted }
