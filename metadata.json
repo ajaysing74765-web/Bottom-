@@ -1,0 +1,6 @@
+{
+  "name": "Water Sort",
+  "description": "Color-sorting liquid puzzle game with progressive levels, move tracking, personal bests, and cloud sync.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

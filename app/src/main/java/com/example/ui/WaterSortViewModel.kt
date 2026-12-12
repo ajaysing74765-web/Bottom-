@@ -1,0 +1,417 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.audio.LiquidSoundPlayer
+import com.example.data.local.LevelRecordEntity
+import com.example.data.repository.WaterSortRepository
+import com.example.domain.ActivePourAnimation
+import com.example.domain.PourMove
+import com.example.domain.TubeState
+import com.example.domain.WaterSortEngine
+import com.example.domain.WaterSortUiState
+import com.example.domain.WinBannerInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class WaterSortViewModel(
+    private val repository: WaterSortRepository,
+    private val soundPlayer: LiquidSoundPlayer = LiquidSoundPlayer()
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(WaterSortUiState())
+    val uiState: StateFlow<WaterSortUiState> = _uiState.asStateFlow()
+
+    private val undoStack = ArrayDeque<PourMove>()
+    private var initialTubesForCurrentLevel: List<TubeState> = emptyList()
+    private var pourClearJob: Job? = null
+    private var hintJob: Job? = null
+    private var initialized = false
+
+    init {
+        viewModelScope.launch {
+            val initialProgress = repository.getOrInitProgress()
+            val recordsMap = mutableMapOf<Int, LevelRecordEntity>()
+            loadLevelInternal(
+                levelNumber = initialProgress.currentLevel,
+                highestUnlocked = initialProgress.highestUnlockedLevel,
+                records = recordsMap,
+                soundEnabled = initialProgress.soundEnabled,
+                symbolsEnabled = initialProgress.symbolsEnabled,
+                darkThemeEnabled = initialProgress.darkThemeEnabled
+            )
+            initialized = true
+        }
+
+        viewModelScope.launch {
+            repository.allRecords.collect { records ->
+                _uiState.update { state ->
+                    state.copy(
+                        recordsByLevel = records,
+                        bestMovesForLevel = records[state.levelNumber]?.bestMoves
+                    )
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            repository.progress.collect { progress ->
+                _uiState.update { state ->
+                    state.copy(
+                        highestUnlockedLevel = maxOf(state.highestUnlockedLevel, progress.highestUnlockedLevel),
+                        soundEnabled = progress.soundEnabled,
+                        symbolsEnabled = progress.symbolsEnabled,
+                        darkThemeEnabled = progress.darkThemeEnabled
+                    )
+                }
+            }
+        }
+    }
+
+    private suspend fun loadLevelInternal(
+        levelNumber: Int,
+        highestUnlocked: Int? = null,
+        records: Map<Int, LevelRecordEntity>? = null,
+        soundEnabled: Boolean? = null,
+        symbolsEnabled: Boolean? = null,
+        darkThemeEnabled: Boolean? = null
+    ) {
+        val safeLevel = levelNumber.coerceAtLeast(1)
+        val generatedTubes = withContext(Dispatchers.Default) {
+            WaterSortEngine.generateLevel(safeLevel)
+        }
+        initialTubesForCurrentLevel = generatedTubes
+        undoStack.clear()
+        hintJob?.cancel()
+        pourClearJob?.cancel()
+
+        _uiState.update { current ->
+            val effectiveRecords = records ?: current.recordsByLevel
+            current.copy(
+                levelNumber = safeLevel,
+                tubes = generatedTubes,
+                selectedTubeIndex = null,
+                moves = 0,
+                bestMovesForLevel = effectiveRecords[safeLevel]?.bestMoves,
+                highestUnlockedLevel = maxOf(highestUnlocked ?: current.highestUnlockedLevel, safeLevel),
+                undoStackSize = 0,
+                extraTubeUsed = false,
+                isLevelComplete = false,
+                winInfo = null,
+                isStuck = false,
+                hintMove = null,
+                isCalculatingHint = false,
+                statusNotice = null,
+                invalidTubeIndex = null,
+                recentlyCompletedTubeIndex = null,
+                activePour = null,
+                soundEnabled = soundEnabled ?: current.soundEnabled,
+                symbolsEnabled = symbolsEnabled ?: current.symbolsEnabled,
+                darkThemeEnabled = darkThemeEnabled ?: current.darkThemeEnabled,
+                recordsByLevel = effectiveRecords,
+                showLevelsSheet = false
+            )
+        }
+    }
+
+    fun onTubeTapped(index: Int) {
+        val state = _uiState.value
+        if (!initialized || state.isLevelComplete || index !in state.tubes.indices) return
+
+        val tappedTube = state.tubes[index]
+        val currentSelected = state.selectedTubeIndex
+
+        // 1. Selecting first tube
+        if (currentSelected == null) {
+            if (tappedTube.isEmpty) {
+                triggerInvalidTap(index, state.soundEnabled)
+                return
+            }
+            if (state.soundEnabled) soundPlayer.playSelect()
+            _uiState.update {
+                it.copy(
+                    selectedTubeIndex = index,
+                    invalidTubeIndex = null,
+                    statusNotice = null
+                )
+            }
+            return
+        }
+
+        // 2. Deselecting same tube
+        if (currentSelected == index) {
+            _uiState.update { it.copy(selectedTubeIndex = null) }
+            return
+        }
+
+        // 3. Attempting pour from currentSelected -> index
+        val move = WaterSortEngine.calculatePourMove(state.tubes, currentSelected, index)
+        if (move == null) {
+            triggerInvalidTap(index, state.soundEnabled)
+            _uiState.update { it.copy(selectedTubeIndex = null) }
+            return
+        }
+
+        executePour(move)
+    }
+
+    private fun triggerInvalidTap(index: Int, soundEnabled: Boolean) {
+        if (soundEnabled) soundPlayer.playInvalid()
+        _uiState.update {
+            it.copy(
+                invalidTubeIndex = index,
+                invalidShakeToken = System.nanoTime()
+            )
+        }
+    }
+
+    private fun executePour(move: PourMove) {
+        val state = _uiState.value
+        val wasTargetCompletedBefore = state.tubes[move.toIndex].isCompleted
+        val updatedTubes = WaterSortEngine.applyMove(state.tubes, move)
+        val newMoves = state.moves + 1
+        undoStack.addLast(move)
+
+        val targetJustCompleted = !wasTargetCompletedBefore && updatedTubes[move.toIndex].isCompleted
+        val solved = WaterSortEngine.isSolved(updatedTubes)
+        val stuck = !solved && !WaterSortEngine.hasAnyMeaningfulMove(updatedTubes)
+        val animToken = System.nanoTime()
+
+        if (state.soundEnabled) {
+            soundPlayer.playPour(move.count)
+            if (targetJustCompleted && !solved) {
+                viewModelScope.launch {
+                    delay(200)
+                    if (_uiState.value.soundEnabled) soundPlayer.playTubeComplete()
+                }
+            }
+        }
+
+        _uiState.update { current ->
+            current.copy(
+                tubes = updatedTubes,
+                selectedTubeIndex = null,
+                moves = newMoves,
+                undoStackSize = undoStack.size,
+                isLevelComplete = solved,
+                isStuck = stuck,
+                hintMove = null,
+                statusNotice = null,
+                invalidTubeIndex = null,
+                recentlyCompletedTubeIndex = if (targetJustCompleted) move.toIndex else current.recentlyCompletedTubeIndex,
+                recentlyCompletedToken = if (targetJustCompleted) animToken else current.recentlyCompletedToken,
+                activePour = ActivePourAnimation(
+                    fromIndex = move.fromIndex,
+                    toIndex = move.toIndex,
+                    color = move.color,
+                    count = move.count,
+                    token = animToken
+                )
+            )
+        }
+
+        pourClearJob?.cancel()
+        pourClearJob = viewModelScope.launch {
+            delay(430)
+            _uiState.update { cur ->
+                if (cur.activePour?.token == animToken) cur.copy(activePour = null) else cur
+            }
+        }
+
+        if (solved) {
+            onLevelSolved(levelNumber = state.levelNumber, moves = newMoves, extraTubeUsed = state.extraTubeUsed)
+        }
+    }
+
+    private fun onLevelSolved(levelNumber: Int, moves: Int, extraTubeUsed: Boolean) {
+        val stars = WaterSortEngine.calculateStars(levelNumber, moves, extraTubeUsed)
+        viewModelScope.launch {
+            val outcome = repository.recordLevelCompletion(
+                levelNumber = levelNumber,
+                moves = moves,
+                stars = stars
+            )
+            delay(280)
+            if (_uiState.value.soundEnabled) {
+                soundPlayer.playLevelWin()
+            }
+            _uiState.update { current ->
+                current.copy(
+                    bestMovesForLevel = outcome.bestMoves,
+                    highestUnlockedLevel = maxOf(current.highestUnlockedLevel, levelNumber + 1),
+                    winInfo = WinBannerInfo(
+                        levelNumber = levelNumber,
+                        moves = moves,
+                        bestMoves = outcome.bestMoves,
+                        isNewBest = outcome.isNewBest,
+                        stars = outcome.stars
+                    )
+                )
+            }
+        }
+    }
+
+    fun onUndo() {
+        val state = _uiState.value
+        if (state.isLevelComplete || undoStack.isEmpty()) return
+        val lastMove = undoStack.removeLast()
+        val restoredTubes = WaterSortEngine.undoMove(state.tubes, lastMove)
+        if (state.soundEnabled) soundPlayer.playSelect()
+
+        _uiState.update { current ->
+            current.copy(
+                tubes = restoredTubes,
+                selectedTubeIndex = null,
+                moves = (current.moves - 1).coerceAtLeast(0),
+                undoStackSize = undoStack.size,
+                isStuck = !WaterSortEngine.hasAnyMeaningfulMove(restoredTubes),
+                hintMove = null,
+                statusNotice = null,
+                activePour = null
+            )
+        }
+    }
+
+    fun onRestart() {
+        val state = _uiState.value
+        if (initialTubesForCurrentLevel.isEmpty()) return
+        undoStack.clear()
+        hintJob?.cancel()
+        pourClearJob?.cancel()
+        if (state.soundEnabled) soundPlayer.playSelect()
+
+        _uiState.update { current ->
+            current.copy(
+                tubes = initialTubesForCurrentLevel,
+                selectedTubeIndex = null,
+                moves = 0,
+                undoStackSize = 0,
+                extraTubeUsed = false,
+                isLevelComplete = false,
+                winInfo = null,
+                isStuck = false,
+                hintMove = null,
+                isCalculatingHint = false,
+                statusNotice = null,
+                invalidTubeIndex = null,
+                recentlyCompletedTubeIndex = null,
+                activePour = null
+            )
+        }
+    }
+
+    fun onRequestHint() {
+        val state = _uiState.value
+        if (state.isLevelComplete || state.isCalculatingHint) return
+
+        hintJob?.cancel()
+        _uiState.update { it.copy(isCalculatingHint = true, selectedTubeIndex = null, statusNotice = null) }
+
+        hintJob = viewModelScope.launch {
+            val hint = withContext(Dispatchers.Default) {
+                WaterSortEngine.findHintMove(state.tubes, maxExpanded = 12000)
+            }
+            if (hint != null) {
+                if (_uiState.value.soundEnabled) soundPlayer.playSelect()
+                _uiState.update {
+                    it.copy(
+                        hintMove = hint,
+                        selectedTubeIndex = hint.fromIndex,
+                        isCalculatingHint = false,
+                        statusNotice = null
+                    )
+                }
+            } else {
+                if (_uiState.value.soundEnabled) soundPlayer.playInvalid()
+                _uiState.update {
+                    it.copy(
+                        hintMove = null,
+                        isCalculatingHint = false,
+                        statusNotice = "NO_HINT"
+                    )
+                }
+            }
+        }
+    }
+
+    fun onAddExtraTube() {
+        val state = _uiState.value
+        if (state.isLevelComplete || state.extraTubeUsed) return
+
+        val nextId = (state.tubes.maxOfOrNull { it.id } ?: -1) + 1
+        val updated = state.tubes + TubeState(id = nextId, segments = emptyList())
+        if (state.soundEnabled) soundPlayer.playTubeComplete()
+
+        _uiState.update { current ->
+            current.copy(
+                tubes = updated,
+                extraTubeUsed = true,
+                isStuck = false,
+                hintMove = null,
+                statusNotice = "EXTRA_TUBE"
+            )
+        }
+    }
+
+    fun onNextLevel() {
+        val nextLevel = _uiState.value.levelNumber + 1
+        viewModelScope.launch {
+            repository.setCurrentLevel(nextLevel)
+            loadLevelInternal(levelNumber = nextLevel)
+        }
+    }
+
+    fun onReplayLevel() {
+        onRestart()
+    }
+
+    fun onSelectLevel(levelNumber: Int) {
+        val unlocked = _uiState.value.highestUnlockedLevel
+        if (levelNumber < 1 || levelNumber > unlocked) return
+        viewModelScope.launch {
+            repository.setCurrentLevel(levelNumber)
+            loadLevelInternal(levelNumber = levelNumber)
+        }
+    }
+
+    fun onToggleLevelsSheet(show: Boolean) {
+        _uiState.update { it.copy(showLevelsSheet = show) }
+    }
+
+    fun onToggleSound() {
+        val newValue = !_uiState.value.soundEnabled
+        _uiState.update { it.copy(soundEnabled = newValue) }
+        viewModelScope.launch {
+            repository.setSoundEnabled(newValue)
+            if (newValue) soundPlayer.playSelect()
+        }
+    }
+
+    fun onToggleSymbols() {
+        val newValue = !_uiState.value.symbolsEnabled
+        _uiState.update { it.copy(symbolsEnabled = newValue) }
+        viewModelScope.launch {
+            repository.setSymbolsEnabled(newValue)
+        }
+    }
+
+    fun onToggleTheme() {
+        val newValue = !_uiState.value.darkThemeEnabled
+        _uiState.update { it.copy(darkThemeEnabled = newValue) }
+        viewModelScope.launch {
+            repository.setDarkThemeEnabled(newValue)
+        }
+    }
+
+    override fun onCleared() {
+        soundPlayer.release()
+        super.onCleared()
+    }
+}
